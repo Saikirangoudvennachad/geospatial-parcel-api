@@ -1,0 +1,41 @@
+services:
+  db:
+    image: postgis/postgis:16-3.4
+    # The official image is amd64-only; Docker Desktop on Apple Silicon emulates it.
+    platform: linux/amd64
+    environment:
+      POSTGRES_USER: parcels
+      POSTGRES_PASSWORD: parcels
+      POSTGRES_DB: parcels
+    ports:
+      - "5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      # Mounted as a single file so the image's own 10_postgis.sh still runs.
+      - ./db/init/20-test-db.sql:/docker-entrypoint-initdb.d/20-test-db.sql:ro
+    healthcheck:
+      # TCP check: during first-boot init the server only listens on a Unix socket.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U parcels -d parcels"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  api:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+asyncpg://parcels:parcels@db:5432/parcels
+      TEST_DATABASE_URL: postgresql+asyncpg://parcels:parcels@db:5432/parcels_test
+    ports:
+      - "8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  pgdata:
